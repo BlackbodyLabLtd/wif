@@ -129,11 +129,11 @@ export class Animator {
   flipCardFromDeck(obj, startPos, targetPos, durationMs = 750, delayMs = 0) {
     obj.position.set(startPos.x, startPos.y, startPos.z);
     obj.rotation.set(0, 0, Math.PI);
-    obj.scale.setScalar(startPos.scale ?? 0.88);
+    obj.scale.setScalar(startPos.scale ?? 1.0);
     obj.visible = true;
 
-    const startScale = startPos.scale ?? 0.88;
-    const endScale = targetPos.scale ?? 0.96;
+    const startScale = startPos.scale ?? 1.0;
+    const endScale = targetPos.scale ?? 1.0;
 
     return this.add(
       durationMs,

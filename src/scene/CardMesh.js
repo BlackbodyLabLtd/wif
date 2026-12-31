@@ -1,21 +1,104 @@
 import * as THREE from 'three';
-import { CARD_BACK_IMAGE } from '../data/cards.js';
+import { ALL_CARDS, CARD_BACK_IMAGE } from '../data/cards.js';
 import { BRAND_COLORS } from '../game/types.js';
 import { CARD_H, CARD_THICKNESS, CARD_W } from './Layout.js';
 
-const texLoader = new THREE.TextureLoader();
 const cardTexCache = new Map();
 let forbiddenTex = null;
+let whiteGlowTex = null;
 let sharedCardGeo = null;
 let sharedEdgeMat = null;
 
-function getCardTexture(url) {
-  if (cardTexCache.has(url)) return cardTexCache.get(url);
-  const tex = texLoader.load(url);
+/**
+ * Reliable iOS Safari + desktop WebGL texture loader:
+ * Renders each JPEG into an offscreen 512x672 canvas pre-filled with warm ivory
+ * (so it never renders black while loading) with LinearFilter & generateMipmaps=false
+ * to avoid mobile NPOT/mipmap black-texture bugs.
+ */
+function getCardTexture(url, rotate180 = false) {
+  const key = `${url}|${rotate180 ? '180' : '0'}`;
+  if (cardTexCache.has(key)) return cardTexCache.get(key);
+
+  const W = 512;
+  const H = 672;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = BRAND_COLORS.paper;
+  ctx.fillRect(0, 0, W, H);
+
+  const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  cardTexCache.set(url, tex);
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+
+  const loadImg = (attempt = 0) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      ctx.save();
+      ctx.fillStyle = BRAND_COLORS.paper;
+      ctx.fillRect(0, 0, W, H);
+      if (rotate180) {
+        ctx.translate(W / 2, H / 2);
+        ctx.rotate(Math.PI);
+        ctx.drawImage(img, -W / 2, -H / 2, W, H);
+      } else {
+        ctx.drawImage(img, 0, 0, W, H);
+      }
+      ctx.restore();
+      tex.needsUpdate = true;
+    };
+    img.onerror = () => {
+      if (attempt < 2) {
+        setTimeout(() => loadImg(attempt + 1), 350 * (attempt + 1));
+      }
+    };
+    img.src = attempt === 0 ? url : `${url}?retry=${attempt}`;
+  };
+
+  loadImg(0);
+  cardTexCache.set(key, tex);
   return tex;
+}
+
+export function preloadAllCardTextures() {
+  getCardTexture(CARD_BACK_IMAGE, true);
+  for (const card of ALL_CARDS) {
+    getCardTexture(card.image, false);
+  }
+}
+
+function getWhiteGlowTexture() {
+  if (whiteGlowTex) return whiteGlowTex;
+  const W = 256;
+  const H = 336;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  // Outer soft white glow + crisp bright white outline
+  ctx.clearRect(0, 0, W, H);
+  ctx.shadowColor = 'rgba(255, 255, 255, 0.98)';
+  ctx.shadowBlur = 18;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(14, 14, W - 28, H - 28);
+
+  // Second pass for crisp inner white edge
+  ctx.shadowBlur = 6;
+  ctx.lineWidth = 7;
+  ctx.strokeRect(14, 14, W - 28, H - 28);
+
+  whiteGlowTex = new THREE.CanvasTexture(canvas);
+  whiteGlowTex.colorSpace = THREE.SRGBColorSpace;
+  whiteGlowTex.generateMipmaps = false;
+  whiteGlowTex.minFilter = THREE.LinearFilter;
+  whiteGlowTex.magFilter = THREE.LinearFilter;
+  return whiteGlowTex;
 }
 
 function getForbiddenTexture() {
@@ -25,13 +108,11 @@ function getForbiddenTexture() {
   canvas.height = 192;
   const ctx = canvas.getContext('2d');
 
-  // Subtle dark backdrop circle
   ctx.fillStyle = 'rgba(30, 33, 32, 0.72)';
   ctx.beginPath();
   ctx.arc(96, 96, 76, 0, Math.PI * 2);
   ctx.fill();
 
-  // Crisp forbidden circle + diagonal slash
   ctx.strokeStyle = BRAND_COLORS.danger;
   ctx.lineWidth = 16;
   ctx.beginPath();
@@ -45,6 +126,8 @@ function getForbiddenTexture() {
 
   forbiddenTex = new THREE.CanvasTexture(canvas);
   forbiddenTex.colorSpace = THREE.SRGBColorSpace;
+  forbiddenTex.generateMipmaps = false;
+  forbiddenTex.minFilter = THREE.LinearFilter;
   return forbiddenTex;
 }
 
@@ -69,12 +152,13 @@ export class CardMesh {
     const { sharedCardGeo: geo, sharedEdgeMat: edgeMat } = getSharedCardResources();
 
     const frontMat = new THREE.MeshStandardMaterial({
-      map: getCardTexture(cardData.image),
+      map: getCardTexture(cardData.image, false),
       roughness: 0.55,
       metalness: 0.02,
     });
+    // Rotate deck back image 180 degrees so it is right-side-up when face-down (rotation.z = Math.PI)
     const backMat = new THREE.MeshStandardMaterial({
-      map: getCardTexture(CARD_BACK_IMAGE),
+      map: getCardTexture(CARD_BACK_IMAGE, true),
       roughness: 0.6,
       metalness: 0.02,
     });
@@ -91,21 +175,24 @@ export class CardMesh {
     this.mesh.userData = this.group.userData;
     this.group.add(this.mesh);
 
-    // Floating highlight border for valid placement / Camouflage selection
-    const ringGeo = new THREE.PlaneGeometry(CARD_W + 0.16, CARD_H + 0.16);
+    // White glowing outline highlight around the card
+    const ringGeo = new THREE.PlaneGeometry(CARD_W + 0.34, CARD_H + 0.34);
     ringGeo.rotateX(-Math.PI / 2);
     this.highlightMat = new THREE.MeshBasicMaterial({
-      color: 0xc0a55c,
+      map: getWhiteGlowTexture(),
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.9,
+      depthWrite: false,
     });
     this.highlightMesh = new THREE.Mesh(ringGeo, this.highlightMat);
-    this.highlightMesh.position.y = -CARD_THICKNESS * 0.4;
+    this.highlightMesh.position.y = CARD_THICKNESS * 0.65;
+    this.highlightMesh.renderOrder = 10;
     this.highlightMesh.visible = false;
     this.group.add(this.highlightMesh);
 
     // Floating "forbidden" icon on top of card
-    const forbidGeo = new THREE.PlaneGeometry(1.15, 1.15);
+    const forbidGeo = new THREE.PlaneGeometry(1.3, 1.3);
     forbidGeo.rotateX(-Math.PI / 2);
     const forbidMat = new THREE.MeshBasicMaterial({
       map: getForbiddenTexture(),
@@ -123,8 +210,12 @@ export class CardMesh {
     this.forbiddenMesh.visible = show;
   }
 
-  setHighlighted(show, colorHex = 0xc0a55c) {
+  setHighlighted(show) {
     this.highlightMesh.visible = show;
-    this.highlightMat.color.setHex(colorHex);
+  }
+
+  pulseGlow(timeSec) {
+    if (!this.highlightMesh.visible) return;
+    this.highlightMat.opacity = 0.68 + 0.28 * Math.sin(timeSec * 5.5);
   }
 }

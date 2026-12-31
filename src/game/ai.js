@@ -128,9 +128,9 @@ export function decideAiReroll(state) {
   if (focusDice.length > 0) {
     const sum = computeFocusSum(focusDice);
     if (Math.abs(sum) >= 3) {
-      // Reroll dice pushing the sum away from 0
+      // Reroll dice pushing the sum away from 0 (face 2 is +2, face 3 is -1)
       for (const d of focusDice) {
-        if ((sum > 0 && d.face === 1) || (sum < 0 && d.face === 3)) {
+        if ((sum > 0 && d.face === 2) || (sum < 0 && d.face === 3)) {
           toReroll.push(d.id);
         }
       }

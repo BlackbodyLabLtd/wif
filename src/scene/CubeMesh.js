@@ -36,9 +36,9 @@ export class CubeMesh {
     this.group.add(this.mesh);
 
     this.glowMat = new THREE.MeshBasicMaterial({
-      color: 0xc0a55c, // Exact gold from Y1.svg
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.8,
       side: THREE.BackSide,
       depthWrite: false,
     });

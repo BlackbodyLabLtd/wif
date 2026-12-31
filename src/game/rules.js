@@ -41,7 +41,9 @@ export function sortIdleDice(diceList) {
     if (typeA !== typeB) return typeA - typeB;
     // Active waiting before used/greyed-out waiting
     if (a.usedForEvent !== b.usedForEvent) return a.usedForEvent ? 1 : -1;
-    // Within Focus, order +2, +1, -1 (face 1, 2, 3)
+    // Within Focus, order +2, +1, -1 (descending focusValue)
+    const valDiff = getFocusValue(b.face) - getFocusValue(a.face);
+    if (valDiff !== 0) return valDiff;
     if (a.face !== b.face) return a.face - b.face;
     return a.id.localeCompare(b.id);
   });

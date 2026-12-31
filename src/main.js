@@ -3,8 +3,10 @@ import { DIE_TYPES, PHASES, TOTAL_ADVANTAGE_CUBES } from './game/types.js';
 import {
   analyzeSelection,
   canPlaceTypeOnSlot,
+  computeFocusSum,
   evaluateCentreSlot,
   getDieType,
+  getSlotDieType,
   hasAnyLegalPlacement,
 } from './game/rules.js';
 import { GameState } from './game/state.js';
@@ -13,7 +15,7 @@ import { decideAiEvent, decideAiPlacement, decideAiReroll } from './game/ai.js';
 import { SceneManager } from './scene/SceneManager.js';
 import { Animator, waitMs } from './scene/Animator.js';
 import { DieMesh, FACE_TOP_EULER } from './scene/DieMesh.js';
-import { CardMesh } from './scene/CardMesh.js';
+import { CardMesh, preloadAllCardTextures } from './scene/CardMesh.js';
 import { CubeMesh } from './scene/CubeMesh.js';
 import { InputHandler } from './scene/InputHandler.js';
 import {
@@ -25,7 +27,9 @@ import {
   getIdleDiePosition,
   getPlacedCubePosition,
   getPlacedDiePosition,
+  getPlacedFocusLabelPosition,
   getPoolCubePosition,
+  getScoreTallyAnchor,
   HUD_ANCHORS,
 } from './scene/Layout.js';
 
@@ -58,6 +62,7 @@ class WildlifeInFocusApp {
 
     this._initUI();
     this._initInput();
+    preloadAllCardTextures();
 
     window.addEventListener('resize', () => {
       this.sceneMgr.resize();
@@ -180,11 +185,12 @@ class WildlifeInFocusApp {
       this.cardMeshes.set(card.id, cm);
     });
 
-    // 4 Matte-Black Advantage Cubes (half-edge of a die) in a row below deck
+    // 4 Matte-Black Advantage Cubes (half-edge of a die) — hidden while in centre pool
     for (let i = 0; i < TOTAL_ADVANTAGE_CUBES; i++) {
       const cube = new CubeMesh(i);
       const pos = getPoolCubePosition(i);
       cube.group.position.set(pos.x, pos.y, pos.z);
+      cube.group.visible = false;
       this.sceneMgr.scene.add(cube.group);
       this.cubeMeshes.push(cube);
     }
@@ -200,6 +206,7 @@ class WildlifeInFocusApp {
 
     this.state.startNewGame(humanColor, startFirst);
     this._buildBoardMeshes();
+    this._refreshBoardOverlays();
 
     // Position all dice initially slightly above their grids before rolling
     for (const pid of ['human', 'ai']) {
@@ -274,11 +281,37 @@ class WildlifeInFocusApp {
         this._onTurnStart();
         return;
       }
+      // Auto-pass when player has no active idle dice left
+      const activeHumanDice = this.state.getIdleDice('human').filter((d) => !d.usedForEvent);
+      if (activeHumanDice.length === 0) {
+        this.busy = true;
+        this.state.passTurn('human');
+        this.hud.updateDiceControls({ x: 0, y: 0 }, { visible: false });
+        this.hud.setPassVisible(false);
+        this.hud.setPrompt('No dice left — Auto Pass', 35.5);
+        await waitMs(650);
+        this.hud.setPrompt('');
+        this.state.advanceTurn();
+        this._onTurnStart();
+        return;
+      }
       this.busy = false;
       this.hud.setStatus(`Round ${this.state.round} • Your Turn`);
       this._syncSelectionVisuals();
     } else {
       if (this.state.players.ai.passed) {
+        this.state.advanceTurn();
+        this._onTurnStart();
+        return;
+      }
+      // Auto-pass when AI has no active idle dice left
+      const activeAiDice = this.state.getIdleDice('ai').filter((d) => !d.usedForEvent);
+      if (activeAiDice.length === 0) {
+        this.busy = true;
+        this.state.passTurn('ai');
+        this.hud.setPrompt('Computer has no dice left — Auto Pass', 35.5);
+        await waitMs(650);
+        this.hud.setPrompt('');
         this.state.advanceTurn();
         this._onTurnStart();
         return;
@@ -452,6 +485,7 @@ class WildlifeInFocusApp {
       this._animateIdleTray('human'),
       this._animateAllCubes(550),
     ]);
+    this._refreshBoardOverlays();
     this.busy = false;
     this._syncSelectionVisuals();
   }
@@ -473,6 +507,7 @@ class WildlifeInFocusApp {
       this._animateIdleTray('human'),
       this._animateAllCubes(600),
     ]);
+    this._refreshBoardOverlays();
 
     this.state.advanceTurn();
     await waitMs(220);
@@ -547,7 +582,16 @@ class WildlifeInFocusApp {
     const move = decideAiPlacement(this.state);
     if (move.action === 'place') {
       const slot = this.state.centreSlots[move.slotIndex];
-      this.hud.setPrompt(`Computer bids on ${slot.card.nameEn}`, 28);
+      this.hud.setPrompt(`Computer bids on ${slot.card.nameEn}`, 35.5);
+      // Briefly highlight AI's chosen dice & target card with white glowing outline
+      const aiMatching = this.state
+        .getIdleDice('ai')
+        .filter((d) => !d.usedForEvent && getDieType(d.face) === move.dieType);
+      for (const d of aiMatching) this.dieMeshes.get(d.id)?.setSelected(true);
+      this.cardMeshes.get(slot.card.id)?.setHighlighted(true);
+      await waitMs(380);
+      this.cardMeshes.get(slot.card.id)?.setHighlighted(false);
+
       this.sound.playTap(440);
       this.state.placeDiceOnSlot('ai', move.dieType, move.slotIndex, move.cubeCount);
 
@@ -556,9 +600,10 @@ class WildlifeInFocusApp {
         this._animateIdleTray('ai'),
         this._animateAllCubes(650),
       ]);
+      this._refreshBoardOverlays();
       await waitMs(450);
     } else {
-      this.hud.setPrompt('Computer Passed', 28);
+      this.hud.setPrompt('Computer Passed', 35.5);
       this.sound.playTap(320);
       this.state.passTurn('ai');
       await waitMs(650);
@@ -622,6 +667,7 @@ class WildlifeInFocusApp {
           });
         });
         await Promise.all(stackAnims);
+        this._refreshBoardOverlays();
       } else if (result.outcome === 'tie') {
         this.hud.setPrompt(`Tie on ${slot.card.nameEn}! +1 Advantage Cube each`, 50);
         this.sound.playTap(400);
@@ -652,6 +698,7 @@ class WildlifeInFocusApp {
         this._animateIdleTray('ai', null, 1000),
         this._animateAllCubes(1000),
       ]);
+      this._refreshBoardOverlays();
     }
 
     // Update centreSlots to keep only uncontested cards, then replenish up to 3 from deck
@@ -811,46 +858,51 @@ class WildlifeInFocusApp {
     const assignments = [];
     const humanHeld = [];
 
-    // 1. Placed on centre cards
+    // 1. Placed on centre cards (visible)
     const totalSlots = this.state.centreSlots.length;
     this.state.centreSlots.forEach((slot, slotIdx) => {
       for (let i = 0; i < slot.humanCubes && cursor < TOTAL_ADVANTAGE_CUBES; i++) {
         assignments.push({
           cubeIndex: cursor++,
+          visible: true,
           pos: getPlacedCubePosition(slotIdx, totalSlots, 'human', i),
         });
       }
       for (let i = 0; i < slot.aiCubes && cursor < TOTAL_ADVANTAGE_CUBES; i++) {
         assignments.push({
           cubeIndex: cursor++,
+          visible: true,
           pos: getPlacedCubePosition(slotIdx, totalSlots, 'ai', i),
         });
       }
     });
 
-    // 2. Human held cubes
+    // 2. Human held cubes (visible, to the left of human dice)
     for (let i = 0; i < this.state.players.human.heldCubes && cursor < TOTAL_ADVANTAGE_CUBES; i++) {
       const idx = cursor++;
       humanHeld.push(idx);
       assignments.push({
         cubeIndex: idx,
+        visible: true,
         pos: getHeldCubePosition('human', i),
       });
     }
 
-    // 3. AI held cubes
+    // 3. AI held cubes (visible, to the left of AI dice)
     for (let i = 0; i < this.state.players.ai.heldCubes && cursor < TOTAL_ADVANTAGE_CUBES; i++) {
       assignments.push({
         cubeIndex: cursor++,
+        visible: true,
         pos: getHeldCubePosition('ai', i),
       });
     }
 
-    // 4. Remaining cubes in pool row below deck
+    // 4. Remaining cubes in centre pool (HIDDEN in centre)
     let poolSlot = 0;
     while (cursor < TOTAL_ADVANTAGE_CUBES) {
       assignments.push({
         cubeIndex: cursor++,
+        visible: false,
         pos: getPoolCubePosition(poolSlot++),
       });
     }
@@ -860,9 +912,15 @@ class WildlifeInFocusApp {
 
   async _animateAllCubes(durationMs = 600) {
     const { assignments } = this._getCubeOwnership();
-    const anims = assignments.map(({ cubeIndex, pos }) => {
+    const anims = assignments.map(({ cubeIndex, pos, visible }) => {
       const cube = this.cubeMeshes[cubeIndex];
-      return this.animator.moveObject(cube.group, pos, durationMs, { arcHeight: 0.7 });
+      if (visible) {
+        cube.group.visible = true;
+        return this.animator.moveObject(cube.group, pos, durationMs, { arcHeight: 0.7 });
+      }
+      return this.animator.moveObject(cube.group, pos, durationMs, { arcHeight: 0.4 }).then(() => {
+        cube.group.visible = false;
+      });
     });
     await Promise.all(anims);
     this._syncCubeSelectionGlows();
@@ -901,9 +959,63 @@ class WildlifeInFocusApp {
     }
   }
 
+  _refreshBoardOverlays() {
+    if (this.state.phase === PHASES.MENU) {
+      this.hud.updatePlacedFocusLabels([]);
+      this.hud.updateScoreTallies({ human: null, ai: null });
+      return;
+    }
+
+    // 1. Placed Focus value pills below player's Focus dice & above AI's Focus dice
+    const focusItems = [];
+    const totalSlots = this.state.centreSlots.length;
+    this.state.centreSlots.forEach((slot, idx) => {
+      if (getSlotDieType(slot) !== DIE_TYPES.FOCUS) return;
+      if (slot.humanDice.length > 0) {
+        const wPos = getPlacedFocusLabelPosition(idx, totalSlots, 'human', slot.humanDice.length);
+        const sPos = this.sceneMgr.worldToScreen(wPos);
+        focusItems.push({ x: sPos.x, y: sPos.y, sum: computeFocusSum(slot.humanDice) });
+      }
+      if (slot.aiDice.length > 0) {
+        const wPos = getPlacedFocusLabelPosition(idx, totalSlots, 'ai', slot.aiDice.length);
+        const sPos = this.sceneMgr.worldToScreen(wPos);
+        focusItems.push({ x: sPos.x, y: sPos.y, sum: computeFocusSum(slot.aiDice) });
+      }
+    });
+    this.hud.updatePlacedFocusLabels(focusItems);
+
+    // 2. Live earned-card score tallies (sum of earned Wildlife + Event card scores)
+    const sumEarnedCards = (cards) =>
+      cards.reduce((acc, c) => acc + (c.kind === 'wildlife' ? c.score : c.cost), 0);
+
+    const hCards = this.state.players.human.earnedCards;
+    const aCards = this.state.players.ai.earnedCards;
+
+    const hAnchor = this.sceneMgr.worldToScreen(getScoreTallyAnchor('human', hCards.length));
+    const aAnchor = this.sceneMgr.worldToScreen(getScoreTallyAnchor('ai', aCards.length));
+
+    this.hud.updateScoreTallies({
+      human: {
+        visible: hCards.length > 0,
+        score: sumEarnedCards(hCards),
+        color: this.state.humanColor,
+        x: hAnchor.x,
+        y: hAnchor.y,
+      },
+      ai: {
+        visible: aCards.length > 0,
+        score: sumEarnedCards(aCards),
+        color: this.state.aiColor,
+        x: aAnchor.x,
+        y: aAnchor.y,
+      },
+    });
+  }
+
   _refreshHudPositions() {
     const eyePos = this.sceneMgr.worldToScreen(HUD_ANCHORS.playerClosedEyeBelow);
     this.hud.setClosedEyeVisible(this.state.players.human.concealed, eyePos);
+    this._refreshBoardOverlays();
 
     if (this.state.phase === PHASES.TRACKING && this.state.activePlayer === 'human' && !this.busy) {
       this._syncSelectionVisuals();
@@ -951,7 +1063,9 @@ class WildlifeInFocusApp {
 
     const canReroll = !this.state.hasRerolledThisTurn && analysis.count >= 1;
     const showEqual = analysis.count === 1;
-    const showActivateEvent = analysis.isWaitingOnly && (analysis.count === 1 || analysis.count === 2);
+    const hasEarnedEvents = this.state.getEarnedEvents('human').length > 0;
+    const showActivateEvent =
+      hasEarnedEvents && analysis.isWaitingOnly && (analysis.count === 1 || analysis.count === 2);
 
     this.hud.updateDiceControls(controlsPos, {
       visible: analysis.count >= 1,
@@ -979,7 +1093,9 @@ class WildlifeInFocusApp {
       }
       this.hud.setPrompt(
         analysis.isWaitingOnly
-          ? 'Tap "Activate EVENT" or Reroll Waiting dice'
+          ? hasEarnedEvents
+            ? 'Tap "Activate EVENT" or Reroll Waiting dice'
+            : 'Waiting dice cannot bid — Reroll or pick another type'
           : 'Mixed dice — Reroll or select one type',
         35.5
       );
@@ -1015,6 +1131,7 @@ class WildlifeInFocusApp {
       this.animator.update(dt);
 
       for (const dm of this.dieMeshes.values()) dm.pulseGlow(tSec);
+      for (const cm of this.cardMeshes.values()) cm.pulseGlow(tSec);
       for (const cube of this.cubeMeshes) cube.pulseGlow(tSec);
 
       this.sceneMgr.render();

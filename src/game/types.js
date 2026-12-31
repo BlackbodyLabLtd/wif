@@ -24,15 +24,15 @@ export const DIE_TYPE_ORDER = {
 };
 
 // Faces 1..6:
-// 1 = Focus +2 (opposite 3)
-// 2 = Focus +1 (opposite 4)
+// 1 = Focus +1 (opposite 3)
+// 2 = Focus +2 (opposite 4)
 // 3 = Focus -1 (opposite 1)
 // 4 = Waiting  (opposite 2)
 // 5 = Trailing (opposite 6)
 // 6 = Knowledge (opposite 5)
 export const FACE_INFO = {
-  1: { face: 1, type: DIE_TYPES.FOCUS, focusValue: 2, label: 'Focus +2' },
-  2: { face: 2, type: DIE_TYPES.FOCUS, focusValue: 1, label: 'Focus +1' },
+  1: { face: 1, type: DIE_TYPES.FOCUS, focusValue: 1, label: 'Focus +1' },
+  2: { face: 2, type: DIE_TYPES.FOCUS, focusValue: 2, label: 'Focus +2' },
   3: { face: 3, type: DIE_TYPES.FOCUS, focusValue: -1, label: 'Focus -1' },
   4: { face: 4, type: DIE_TYPES.WAITING, focusValue: 0, label: 'Waiting' },
   5: { face: 5, type: DIE_TYPES.TRAILING, focusValue: 0, label: 'Trailing' },

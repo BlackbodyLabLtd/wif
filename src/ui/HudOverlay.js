@@ -53,6 +53,20 @@ export class HudOverlay {
       <span>Concealed</span>
     `;
     parentEl.appendChild(this.closedEyeEl);
+
+    // Layer for placed Focus value pills on centre cards
+    this.placedFocusLayer = document.createElement('div');
+    this.placedFocusLayer.className = 'placed-focus-layer';
+    parentEl.appendChild(this.placedFocusLayer);
+
+    // Live score tallies for earned cards (player bottom-left, AI top-right)
+    this.humanScoreEl = document.createElement('div');
+    this.humanScoreEl.className = 'score-tally';
+    parentEl.appendChild(this.humanScoreEl);
+
+    this.aiScoreEl = document.createElement('div');
+    this.aiScoreEl.className = 'score-tally';
+    parentEl.appendChild(this.aiScoreEl);
   }
 
   setMutedIcon(muted) {
@@ -95,6 +109,43 @@ export class HudOverlay {
       this.closedEyeEl.style.left = `${screenPos.x}px`;
       this.closedEyeEl.style.top = `${screenPos.y}px`;
     }
+  }
+
+  /**
+   * Renders Focus sum pills below player's placed Focus dice and above AI's placed Focus dice.
+   * items: Array<{ x: number, y: number, sum: number }>
+   */
+  updatePlacedFocusLabels(items) {
+    this.placedFocusLayer.innerHTML = '';
+    for (const item of items) {
+      const pill = document.createElement('div');
+      pill.className = 'placed-focus-pill';
+      const sign = item.sum > 0 ? '+' : '';
+      pill.textContent = `${sign}${item.sum}`;
+      pill.style.left = `${item.x}px`;
+      pill.style.top = `${item.y}px`;
+      this.placedFocusLayer.appendChild(pill);
+    }
+  }
+
+  /**
+   * Updates the live earned-card score tallies:
+   * - Player's tally on bottom-left of player's earned cards
+   * - AI's tally on top-right of AI's earned cards
+   */
+  updateScoreTallies({ human, ai }) {
+    const apply = (el, info) => {
+      if (!info || !info.visible) {
+        el.classList.remove('visible');
+        return;
+      }
+      el.className = `score-tally visible ${info.color}`;
+      el.textContent = String(info.score);
+      el.style.left = `${info.x}px`;
+      el.style.top = `${info.y}px`;
+    };
+    apply(this.humanScoreEl, human);
+    apply(this.aiScoreEl, ai);
   }
 
   /**

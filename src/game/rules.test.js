@@ -30,23 +30,23 @@ export function runRulesTests() {
   ];
   const sortedFaces = sortIdleDice(unsorted).map((d) => d.face);
   assert(
-    JSON.stringify(sortedFaces) === JSON.stringify([1, 2, 3, 5, 6, 4]),
-    `Expected [1,2,3,5,6,4], got ${JSON.stringify(sortedFaces)}`
+    JSON.stringify(sortedFaces) === JSON.stringify([2, 1, 3, 5, 6, 4]),
+    `Expected [2,1,3,5,6,4], got ${JSON.stringify(sortedFaces)}`
   );
   results.push('PASS: Dice sorting order (Focus → Trailing → Knowledge → Waiting)');
 
-  // 3. Photography Focus closest-to-0 & tie-breakers
+  // 3. Photography Focus closest-to-0 & tie-breakers (face 1 = +1, face 2 = +2, face 3 = -1)
   const slotFocusWin = {
-    humanDice: [{ face: 2 }, { face: 3 }], // +1 + (-1) = 0
-    aiDice: [{ face: 1 }], // +2
+    humanDice: [{ face: 1 }, { face: 3 }], // +1 + (-1) = 0
+    aiDice: [{ face: 2 }], // +2
     humanCubes: 0,
     aiCubes: 0,
   };
   assert(evaluateCentreSlot(slotFocusWin).winner === 'human', 'Focus 0 beats +2');
 
   const slotFocusDiceTieBreaker = {
-    humanDice: [{ face: 1 }, { face: 3 }], // +1 (2 dice)
-    aiDice: [{ face: 2 }], // +1 (1 die)
+    humanDice: [{ face: 2 }, { face: 3 }], // +2 + (-1) = +1 (2 dice)
+    aiDice: [{ face: 1 }], // +1 (1 die)
     humanCubes: 0,
     aiCubes: 0,
   };

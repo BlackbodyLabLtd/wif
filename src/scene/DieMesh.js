@@ -45,13 +45,17 @@ function loadSvgFaceTexture(color, faceNum) {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
 
   const img = new Image();
+  img.crossOrigin = 'anonymous';
   img.onload = () => {
     ctx.fillStyle = BRAND_COLORS.ivory;
     ctx.fillRect(0, 0, 256, 256);
-    const pad = 16;
+    // Enlarged by 10% compared to previous pad=16 (224px -> 246px)
+    const pad = 5;
     ctx.drawImage(img, pad, pad, 256 - pad * 2, 256 - pad * 2);
     tex.needsUpdate = true;
   };
@@ -66,7 +70,7 @@ function getSharedGeometries() {
     sharedDieGeo = new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 4, DIE_SIZE * 0.14);
   }
   if (!sharedGlowGeo) {
-    const s = DIE_SIZE * 1.13;
+    const s = DIE_SIZE * 1.15;
     sharedGlowGeo = new RoundedBoxGeometry(s, s, s, 3, s * 0.14);
   }
   if (!sharedVeilMat) {
@@ -123,12 +127,11 @@ export class DieMesh {
     this.mesh.userData = this.group.userData;
     this.group.add(this.mesh);
 
-    // Selection glowing outline shell (rendered on BackSide or translucent additive halo)
-    const glowColor = dieData.color === 'green' ? 0x5fd4b8 : 0xf2cf72;
+    // White glowing outline shell for both player and AI dice
     this.glowMat = new THREE.MeshBasicMaterial({
-      color: glowColor,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.78,
       side: THREE.BackSide,
       depthWrite: false,
     });
@@ -170,7 +173,7 @@ export class DieMesh {
 
   pulseGlow(timeSec) {
     if (!this.glowMesh.visible) return;
-    const pulse = 0.45 + 0.25 * Math.sin(timeSec * 6.0);
+    const pulse = 0.62 + 0.30 * Math.sin(timeSec * 6.0);
     this.glowMat.opacity = pulse;
   }
 }
